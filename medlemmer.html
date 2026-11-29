@@ -433,6 +433,19 @@ function memberStatus(m) {
   if (inv.some(i => i.status !== 'betalt' && i.forfall && i.forfall < today())) return '<span class="status s-bad">Forfalt</span>';
   return '<span class="status s-warn">Ubetalt</span>';
 }
+function memberYearInv(m) { const y = currentYear(); return S.invoices.filter(i => invMembers(i).includes(m.id) && Number(i.aar) === y); }
+function memberPaid(m) { const inv = memberYearInv(m); return inv.length > 0 && inv.every(i => i.status === 'betalt'); }
+async function toggleMemberPaid(id, on) {
+  const m = S.members.find(x => x.id === id); if (!m) return;
+  let inv = memberYearInv(m);
+  if (!inv.length && on) {
+    inv = [{ id: uid(), nr: String(nextInvoiceNr()), memberId: m.id, andre: m.andre || [], aar: currentYear(), tekst: 'Kontingent ' + currentYear(), kategori: priceCat(m) || '', belop: priceFor(m) || 0, forfall: today(), status: 'ubetalt', createdAt: new Date().toISOString(), reminders: [] }];
+    S.invoices.push(...inv);
+  }
+  inv.forEach(i => { i.status = on ? 'betalt' : 'ubetalt'; i.paidAt = on ? today() : null; });
+  await save({ invoices: S.invoices }); renderAll();
+  toast(on ? fullName(m) + ' er markert som betalt' : fullName(m) + ' er satt til ubetalt');
+}
 function toggleMFilter(c) { if (c === '__alle') mFilter.clear(); else mFilter.has(c) ? mFilter.delete(c) : mFilter.add(c); renderMembers(); }
 function renderMembers() {
   const q = ($('mSearch').value || '').toLowerCase().trim();
@@ -442,13 +455,14 @@ function renderMembers() {
   let list = S.members.filter(m => !mFilter.size || (m.kategorier || []).some(c => mFilter.has(c)));
   if (q) list = list.filter(m => [m.fornavn, m.etternavn, m.epost, m.telefon, m.sted, m.adresse, m.nr].join(' ').toLowerCase().includes(q));
   list.sort((a, b) => (a.etternavn || '').localeCompare(b.etternavn || '', 'nb') || (a.fornavn || '').localeCompare(b.fornavn || '', 'nb'));
-  $('mTable').innerHTML = `<tr><th class="hide-sm">Nr</th><th>Navn</th><th>E-post</th><th class="hide-sm">Telefon</th><th class="hide-sm">Sted</th><th>Kategorier</th><th>Kontingent ${currentYear()}</th></tr>` +
+  $('mTable').innerHTML = `<tr><th class="hide-sm">Nr</th><th>Navn</th><th>E-post</th><th class="hide-sm">Telefon</th><th class="hide-sm">Sted</th><th>Kategorier</th><th>Kontingent ${currentYear()}</th><th>Betalt</th></tr>` +
     (list.map(m => `<tr style="cursor:pointer" onclick="editMember('${m.id}')">
       <td class="hide-sm">${esc(m.nr)}</td><td><b>${esc(fullName(m))}</b></td>
       <td>${m.epost ? esc(m.epost) : '<span class="status s-warn">Mangler</span>'}</td>
       <td class="hide-sm">${esc(m.telefon)}</td><td class="hide-sm">${esc(m.sted)}</td>
       <td>${(m.kategorier || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}</td>
-      <td>${memberStatus(m)}</td></tr>`).join('') || `<tr><td colspan="7" class="muted" style="padding:20px">Ingen medlemmer${S.members.length ? ' i utvalget' : ' ennå – bruk «Importer» eller «+ Nytt medlem»'}.</td></tr>`);
+      <td>${memberStatus(m)}</td>
+      <td onclick="event.stopPropagation()"><label class="paid-toggle"><input type="checkbox" ${memberPaid(m) ? 'checked' : ''} onchange="toggleMemberPaid('${m.id}', this.checked)" /></label></td></tr>`).join('') || `<tr><td colspan="8" class="muted" style="padding:20px">Ingen medlemmer${S.members.length ? ' i utvalget' : ' ennå – bruk «Importer» eller «+ Nytt medlem»'}.</td></tr>`);
   const nd = dupGroups().length;
   $('dupBtn').textContent = nd ? `Slå sammen duplikater (${nd})` : 'Slå sammen duplikater';
   $('mCount').innerHTML = `Viser ${list.length} av ${S.members.length} medlemmer.` + (q ? ` <a href="#" onclick="$('mSearch').value='';renderMembers();return false">Tøm søk</a>` : '');

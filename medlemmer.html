@@ -136,6 +136,7 @@
           <input type="search" id="mSearch" autocomplete="off" name="kp-sok-medlem" class="grow" placeholder="Søk navn, e-post, telefon, sted …" oninput="renderMembers()" />
           <button class="btn" onclick="editMember()">+ Nytt medlem</button>
           <button class="btn ghost" onclick="exportCsv()">Last ned Excel/CSV</button>
+          <button class="btn ghost" onclick="exportPaidList()">Last ned betalt / mangler</button>
           <button class="btn ghost" onclick="openBulkPaid()">Marker betalte fra liste</button>
           <button class="btn ghost" id="dupBtn" onclick="openDuplicates()">Slå sammen duplikater</button>
         </div>
@@ -522,6 +523,17 @@ async function bulkApply() {
   }
   await save({ invoices: S.invoices }); $('bulkModal').classList.remove('open'); renderAll();
   toast(bulkHits.length + ' medlemmer markert som betalt');
+}
+function exportPaidList() {
+  const y = currentYear(), rows = [['Status', 'Medlemsnr', 'Navn', 'E-post', 'Telefon', 'Beløp', 'Betalt dato']];
+  const sorted = [...S.members].sort((a, b) => (a.etternavn || '').localeCompare(b.etternavn || '', 'nb') || (a.fornavn || '').localeCompare(b.fornavn || '', 'nb'));
+  const line = (st, m) => { const inv = memberYearInv(m); rows.push([st, m.nr, fullName(m), m.epost || '', m.telefon || '', inv.reduce((t, i) => t + Number(i.belop || 0), 0) || priceFor(m) || '', inv.map(i => i.paidAt || '').filter(Boolean).join(' ')]); };
+  sorted.filter(memberPaid).forEach(m => line('BETALT', m));
+  sorted.filter(m => !memberPaid(m)).forEach(m => line('MANGLER', m));
+  const csv = '\ufeff' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `kontingent-${y}.csv`; a.click();
+  toast(`${sorted.filter(memberPaid).length} betalt, ${sorted.filter(m => !memberPaid(m)).length} mangler`);
 }
 function toggleMFilter(c) { if (c === '__alle') mFilter.clear(); else mFilter.has(c) ? mFilter.delete(c) : mFilter.add(c); renderMembers(); }
 function renderMembers() {

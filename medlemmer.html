@@ -136,6 +136,7 @@
           <input type="search" id="mSearch" autocomplete="off" name="kp-sok-medlem" class="grow" placeholder="Søk navn, e-post, telefon, sted …" oninput="renderMembers()" />
           <button class="btn" onclick="editMember()">+ Nytt medlem</button>
           <button class="btn ghost" onclick="exportCsv()">Last ned Excel/CSV</button>
+          <button class="btn ghost" onclick="openBulkPaid()">Marker betalte fra liste</button>
           <button class="btn ghost" id="dupBtn" onclick="openDuplicates()">Slå sammen duplikater</button>
         </div>
         <div class="chips" id="mCatFilter" style="margin-bottom:12px"></div>
@@ -303,6 +304,15 @@
 </div>
 
 <!-- DUPLIKAT-MODAL -->
+<div class="modal-bg" id="bulkModal">
+  <div class="modal" style="max-width:760px">
+    <h2>Marker betalte fra liste</h2>
+    <p class="muted" style="margin-bottom:8px">Ett medlem per linje: <code>Navn;Matrix-nr;sum</code> (nr og sum er valgfritt). Navn matches mot medlemsregisteret. Du ser en forhåndsvisning før noe lagres.</p>
+    <textarea id="bulkText" rows="10" style="width:100%;font:inherit" oninput="bulkPreview()"></textarea>
+    <div id="bulkOut" style="margin-top:10px;max-height:260px;overflow:auto;font-size:.9rem"></div>
+    <div class="actions"><button class="btn ghost" onclick="$('bulkModal').classList.remove('open')">Avbryt</button><button class="btn" id="bulkGo" onclick="bulkApply()">Marker som betalt</button></div>
+  </div>
+</div>
 <div class="modal-bg" id="dupModal">
   <div class="modal" style="max-width:820px">
     <h2>Duplikater</h2>
@@ -445,6 +455,73 @@ async function toggleMemberPaid(id, on) {
   inv.forEach(i => { i.status = on ? 'betalt' : 'ubetalt'; i.paidAt = on ? today() : null; });
   await save({ invoices: S.invoices }); renderAll();
   toast(on ? fullName(m) + ' er markert som betalt' : fullName(m) + ' er satt til ubetalt');
+}
+const BULK_DEFAULT = `Alfred Andersen;;150
+Anne Herland;;200
+Anne Lene Stoa Lindheim;;150
+Annette van Vuuren;;200
+Anniken Gilbert;;200
+Are Lysberg;;200
+Berit Løvald;;150
+Bjørn Atle Johansen;;150
+Claus Morten Østby;;200
+Even Hagtvedt;10126;150
+Evy Jacobsen;10077;150
+Finn Magne Triger;10032;150
+Freddy Svanberg;10094;200
+Geir og Anne-Grete Kristoffersen;10006;150
+Geir Uno Dreng;10051;200
+Gunnar Johannesen;10004;200
+Hans Halvard Tvedten;10055;200
+Ida Winneberg Klaastad;10022;200
+James Ronald Archer;10057;150
+Jan W. Thorvaldsen;10096;150
+Jon Anders Wirgenes;10013;200
+Kjell Gunnar Gjertsen;10075;150
+Kjell Peder Haugene;10039;200
+Kjerstin Berby;10080;150
+Knut Ole Sjølyst;10092;150
+Lisbeth Angeltveit;10002;200
+Martin Telander;10101;150
+Nana Benedicte Skredsvig;10043;150
+Per Olaf Markussen;10100;150
+Ragnar Ridder-Nielsen;10021;200
+Rolf Kihlman;10105;150
+Rune Høiseth;10049;200
+Sigrun Mogedal;10030;200
+Sonja M. Mandt;10001;150
+Sverre Næsheim;10063;150
+Thomas Løberg;10046;200
+Tove Lisbeth Vasvik;10110;150
+Tove Solli;10156;150
+Trond Gulvik Larsen;10065;150
+Vigdis Helmersen;10112;150`;
+let bulkHits = [];
+const normN = x => (x || '').toLowerCase().replace(/[^a-zæøåäöüé0-9 ]/g, ' ').split(/\s+/).filter(w => w && w !== 'og' && w !== 'm' && w !== 'fam');
+function openBulkPaid() { $('bulkText').value = BULK_DEFAULT; $('bulkModal').classList.add('open'); bulkPreview(); }
+function bulkPreview() {
+  bulkHits = []; let h = '<table style="width:100%">';
+  for (const line of $('bulkText').value.split('\n').map(l => l.trim()).filter(Boolean)) {
+    const [navn, nr] = line.split(';').map(x => (x || '').trim());
+    const w = normN(navn);
+    let c = S.members.filter(m => nr && String(m.nr) === nr);
+    if (!c.length) c = S.members.filter(m => { const f = normN(fullName(m)); return w.length > 1 && normN(m.fornavn)[0] && normN(m.etternavn).length && w.includes(normN(m.fornavn)[0]) && normN(m.etternavn).every(t => w.includes(t)); });
+    if (c.length === 1) { bulkHits.push(c[0]); h += `<tr><td>✅ ${esc(navn)}</td><td>→ ${esc(fullName(c[0]))} (${esc(c[0].nr)})${memberPaid(c[0]) ? ' <i>allerede betalt</i>' : ''}</td></tr>`; }
+    else h += `<tr><td>❌ ${esc(navn)}</td><td>${c.length ? 'flere treff – gjør manuelt' : 'ikke funnet i registeret – gjør manuelt'}</td></tr>`;
+  }
+  $('bulkOut').innerHTML = h + '</table>';
+  $('bulkGo').textContent = `Marker ${bulkHits.length} som betalt`;
+}
+async function bulkApply() {
+  if (!bulkHits.length) return;
+  const y = currentYear();
+  for (const m of bulkHits) {
+    let inv = memberYearInv(m);
+    if (!inv.length) { inv = [{ id: uid(), nr: String(nextInvoiceNr()), memberId: m.id, andre: m.andre || [], aar: y, tekst: 'Kontingent ' + y, kategori: priceCat(m) || '', belop: priceFor(m) || 0, forfall: today(), status: 'ubetalt', createdAt: new Date().toISOString(), reminders: [] }]; S.invoices.push(...inv); }
+    inv.forEach(i => { if (i.status !== 'betalt') { i.status = 'betalt'; i.paidAt = today(); } });
+  }
+  await save({ invoices: S.invoices }); $('bulkModal').classList.remove('open'); renderAll();
+  toast(bulkHits.length + ' medlemmer markert som betalt');
 }
 function toggleMFilter(c) { if (c === '__alle') mFilter.clear(); else mFilter.has(c) ? mFilter.delete(c) : mFilter.add(c); renderMembers(); }
 function renderMembers() {

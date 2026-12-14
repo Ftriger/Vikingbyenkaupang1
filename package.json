@@ -2,8 +2,12 @@
   "name": "kaupang-vikingby",
   "private": true,
   "description": "Kaupang Vikingby – nettside med medlemsregister",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
+    "imapflow": "^1.7.8",
+    "mailparser": "^3.15.5",
     "nodemailer": "^6.9.16"
   }
 }

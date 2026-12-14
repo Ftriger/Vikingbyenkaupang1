@@ -151,6 +151,7 @@
           <button class="btn ghost" onclick="exportCsv()">Last ned Excel/CSV</button>
           <button class="btn ghost" onclick="exportPaidList()">Last ned betalt / mangler</button>
           <button class="btn ghost" onclick="openBulkPaid()">Marker betalte fra liste</button>
+          <button class="btn ghost" onclick="openBulkOut()">Marker utmeldte fra liste</button>
           <button class="btn ghost" id="dupBtn" onclick="openDuplicates()">Slå sammen duplikater</button>
         </div>
         <div class="chips" id="mCatFilter" style="margin-bottom:12px"></div>
@@ -324,6 +325,7 @@
     <p class="f" style="margin:14px 0 6px">Kategorier</p>
     <div class="chips" id="mmCats"></div>
     <div style="margin-top:12px"><label class="f">Notat</label><textarea id="mmNotat" style="min-height:60px"></textarea></div>
+    <div style="margin-top:12px"><label class="paid-toggle"><input type="checkbox" id="mmUtmeldt" /> <b>Utmeldt</b> <span class="muted">(skjules fra listen, ingen faktura/purring/utsendelser)</span></label></div>
     <div id="mmInvoices" style="margin-top:12px"></div>
     <div class="actions">
       <button class="btn danger" id="mmDelete" onclick="deleteMember()">Slett</button>
@@ -337,7 +339,7 @@
 <!-- DUPLIKAT-MODAL -->
 <div class="modal-bg" id="bulkModal">
   <div class="modal" style="max-width:760px">
-    <h2>Marker betalte fra liste</h2>
+    <h2 id="bulkTitle">Marker betalte fra liste</h2>
     <p class="muted" style="margin-bottom:8px">Ett medlem per linje: <code>Navn;Matrix-nr;sum</code> (nr og sum er valgfritt). Navn matches mot medlemsregisteret. Du ser en forhåndsvisning før noe lagres.</p>
     <textarea id="bulkText" rows="10" style="width:100%;font:inherit" oninput="bulkPreview()"></textarea>
     <div id="bulkOut" style="margin-top:10px;max-height:260px;overflow:auto;font-size:.9rem"></div>
@@ -532,13 +534,23 @@ function toggleSel(set, c) {
   else { set.delete('__alle'); set.has(c) ? set.delete(c) : set.add(c); if (!set.size) set.add('__alle'); }
 }
 function membersIn(set) {
-  if (set.has('__alle')) return S.members.slice();
-  return S.members.filter(m => (m.kategorier || []).some(c => set.has(c)));
+  if (set.has('__alle')) return S.members.filter(m => !isOut(m));
+  return S.members.filter(m => !isOut(m) && (m.kategorier || []).some(c => set.has(c)));
 }
 
 /* ───────── Medlemmer ───────── */
+const isOut = m => !!m.utmeldt;
+let showOut = false;
+// Fjerner ubetalte fakturaer for utmeldte (så de ikke ligger som forfalt). Betalte beholdes som historikk.
+function dropOutInvoices() {
+  const out = new Set(S.members.filter(isOut).map(m => m.id));
+  const before = S.invoices.length;
+  S.invoices = S.invoices.filter(i => i.status === 'betalt' || !invMembers(i).every(id => out.has(id)));
+  return before - S.invoices.length;
+}
 function currentYear() { return new Date().getFullYear(); }
 function memberStatus(m) {
+  if (isOut(m)) return `<span class="status s-none">Utmeldt ${dato(m.utmeldt)}</span>`;
   const y = currentYear();
   const inv = S.invoices.filter(i => invMembers(i).includes(m.id) && Number(i.aar) === y);
   if (!inv.length) return '<span class="status s-none">Ikke fakturert</span>';
@@ -599,9 +611,10 @@ Tove Lisbeth Vasvik;10110;150
 Tove Solli;10156;150
 Trond Gulvik Larsen;10065;150
 Vigdis Helmersen;10112;150`;
-let bulkHits = [];
+let bulkHits = [], bulkMode = 'paid';
 const normN = x => (x || '').toLowerCase().replace(/[^a-zæøåäöüé0-9 ]/g, ' ').split(/\s+/).filter(w => w && w !== 'og' && w !== 'm' && w !== 'fam');
-function openBulkPaid() { $('bulkText').value = BULK_DEFAULT; $('bulkModal').classList.add('open'); bulkPreview(); }
+function openBulkOut() { bulkMode = 'out'; $('bulkTitle').textContent = 'Marker utmeldte fra liste'; $('bulkText').value = ''; $('bulkModal').classList.add('open'); bulkPreview(); }
+function openBulkPaid() { bulkMode = 'paid'; $('bulkTitle').textContent = 'Marker betalte fra liste'; $('bulkText').value = BULK_DEFAULT; $('bulkModal').classList.add('open'); bulkPreview(); }
 function bulkPreview() {
   bulkHits = []; let h = '<table style="width:100%">';
   for (const line of $('bulkText').value.split('\n').map(l => l.trim()).filter(Boolean)) {
@@ -609,14 +622,20 @@ function bulkPreview() {
     const w = normN(navn);
     let c = S.members.filter(m => nr && String(m.nr) === nr);
     if (!c.length) c = S.members.filter(m => { const f = normN(fullName(m)); return w.length > 1 && normN(m.fornavn)[0] && normN(m.etternavn).length && w.includes(normN(m.fornavn)[0]) && normN(m.etternavn).every(t => w.includes(t)); });
-    if (c.length === 1) { bulkHits.push(c[0]); h += `<tr><td>✅ ${esc(navn)}</td><td>→ ${esc(fullName(c[0]))} (${esc(c[0].nr)})${memberPaid(c[0]) ? ' <i>allerede betalt</i>' : ''}</td></tr>`; }
+    if (c.length === 1) { bulkHits.push(c[0]); h += `<tr><td>✅ ${esc(navn)}</td><td>→ ${esc(fullName(c[0]))} (${esc(c[0].nr)})${bulkMode === 'out' ? (isOut(c[0]) ? ' <i>allerede utmeldt</i>' : '') : (memberPaid(c[0]) ? ' <i>allerede betalt</i>' : '')}</td></tr>`; }
     else h += `<tr><td>❌ ${esc(navn)}</td><td>${c.length ? 'flere treff – gjør manuelt' : 'ikke funnet i registeret – gjør manuelt'}</td></tr>`;
   }
   $('bulkOut').innerHTML = h + '</table>';
-  $('bulkGo').textContent = `Marker ${bulkHits.length} som betalt`;
+  $('bulkGo').textContent = `Marker ${bulkHits.length} som ${bulkMode === 'out' ? 'utmeldt' : 'betalt'}`;
 }
 async function bulkApply() {
   if (!bulkHits.length) return;
+  if (bulkMode === 'out') {
+    bulkHits.forEach(m => { if (!m.utmeldt) m.utmeldt = today(); });
+    const f = dropOutInvoices();
+    await save({ members: S.members, invoices: S.invoices }); $('bulkModal').classList.remove('open'); renderAll();
+    return toast(`${bulkHits.length} markert som utmeldt` + (f ? `, ${f} ubetalte fakturaer fjernet` : ''));
+  }
   const y = currentYear();
   for (const m of bulkHits) {
     let inv = memberYearInv(m);
@@ -630,12 +649,13 @@ function exportPaidList() {
   const y = currentYear(), rows = [['Status', 'Medlemsnr', 'Navn', 'E-post', 'Telefon', 'Beløp', 'Betalt dato']];
   const sorted = [...S.members].sort((a, b) => (a.etternavn || '').localeCompare(b.etternavn || '', 'nb') || (a.fornavn || '').localeCompare(b.fornavn || '', 'nb'));
   const line = (st, m) => { const inv = memberYearInv(m); rows.push([st, m.nr, fullName(m), m.epost || '', m.telefon || '', inv.reduce((t, i) => t + Number(i.belop || 0), 0) || priceFor(m) || '', inv.map(i => i.paidAt || '').filter(Boolean).join(' ')]); };
-  sorted.filter(memberPaid).forEach(m => line('BETALT', m));
-  sorted.filter(m => !memberPaid(m)).forEach(m => line('MANGLER', m));
+  sorted.filter(m => !isOut(m) && memberPaid(m)).forEach(m => line('BETALT', m));
+  sorted.filter(m => !isOut(m) && !memberPaid(m)).forEach(m => line('MANGLER', m));
+  sorted.filter(isOut).forEach(m => line('UTMELDT', m));
   const csv = '\ufeff' + rows.map(r => r.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = `kontingent-${y}.csv`; a.click();
-  toast(`${sorted.filter(memberPaid).length} betalt, ${sorted.filter(m => !memberPaid(m)).length} mangler`);
+  toast(`${sorted.filter(m => !isOut(m) && memberPaid(m)).length} betalt, ${sorted.filter(m => !isOut(m) && !memberPaid(m)).length} mangler`);
 }
 function toggleMFilter(c) { if (c === '__alle') mFilter.clear(); else mFilter.has(c) ? mFilter.delete(c) : mFilter.add(c); renderMembers(); }
 function renderMembers() {
@@ -643,25 +663,26 @@ function renderMembers() {
   const cats = allCats();
   $('mCatFilter').innerHTML = `<span class="chip ${!mFilter.size ? 'on' : ''}" onclick="toggleMFilter('__alle')">Alle<small>${S.members.length}</small></span>` +
     cats.map(c => `<span class="chip ${mFilter.has(c) ? 'on' : ''}" onclick="toggleMFilter('${esc(c).replace(/'/g, "\\'")}')">${esc(c)}<small>${catCount(c)}</small></span>`).join('');
-  let list = S.members.filter(m => !mFilter.size || (m.kategorier || []).some(c => mFilter.has(c)));
+  const nOut = S.members.filter(isOut).length;
+  let list = S.members.filter(m => (showOut || !isOut(m)) && (!mFilter.size || (m.kategorier || []).some(c => mFilter.has(c))));
   if (q) list = list.filter(m => [m.fornavn, m.etternavn, m.epost, m.telefon, m.sted, m.adresse, m.nr].join(' ').toLowerCase().includes(q));
   list.sort((a, b) => (a.etternavn || '').localeCompare(b.etternavn || '', 'nb') || (a.fornavn || '').localeCompare(b.fornavn || '', 'nb'));
   $('mTable').innerHTML = `<tr><th class="hide-sm">Nr</th><th>Navn</th><th>E-post</th><th class="hide-sm">Telefon</th><th class="hide-sm">Sted</th><th>Kategorier</th><th>Kontingent ${currentYear()}</th><th>Betalt</th></tr>` +
-    (list.map(m => `<tr style="cursor:pointer" onclick="editMember('${m.id}')">
+    (list.map(m => `<tr style="cursor:pointer;${isOut(m) ? 'opacity:.55' : ''}" onclick="editMember('${m.id}')">
       <td class="hide-sm">${esc(m.nr)}</td><td><b>${esc(fullName(m))}</b></td>
       <td>${m.epost ? esc(m.epost) : '<span class="status s-warn">Mangler</span>'}</td>
       <td class="hide-sm">${esc(m.telefon)}</td><td class="hide-sm">${esc(m.sted)}</td>
       <td>${(m.kategorier || []).map(c => `<span class="tag">${esc(c)}</span>`).join('')}</td>
       <td>${memberStatus(m)}</td>
-      <td onclick="event.stopPropagation()"><label class="paid-toggle"><input type="checkbox" ${memberPaid(m) ? 'checked' : ''} onchange="toggleMemberPaid('${m.id}', this.checked)" /></label></td></tr>`).join('') || `<tr><td colspan="8" class="muted" style="padding:20px">Ingen medlemmer${S.members.length ? ' i utvalget' : ' ennå – bruk «Importer» eller «+ Nytt medlem»'}.</td></tr>`);
+      <td onclick="event.stopPropagation()"><label class="paid-toggle"><input type="checkbox" ${isOut(m) ? 'disabled' : ''} ${memberPaid(m) ? 'checked' : ''} onchange="toggleMemberPaid('${m.id}', this.checked)" /></label></td></tr>`).join('') || `<tr><td colspan="8" class="muted" style="padding:20px">Ingen medlemmer${S.members.length ? ' i utvalget' : ' ennå – bruk «Importer» eller «+ Nytt medlem»'}.</td></tr>`);
   const nd = dupGroups().length;
   $('dupBtn').textContent = nd ? `Slå sammen duplikater (${nd})` : 'Slå sammen duplikater';
-  $('mCount').innerHTML = `Viser ${list.length} av ${S.members.length} medlemmer.` + (q ? ` <a href="#" onclick="$('mSearch').value='';renderMembers();return false">Tøm søk</a>` : '');
-  const utenEpost = S.members.filter(m => !m.epost).length;
+  $('mCount').innerHTML = `Viser ${list.length} av ${S.members.length - (showOut ? 0 : nOut)} medlemmer.` + (nOut ? ` <label class="paid-toggle" style="margin-left:8px"><input type="checkbox" ${showOut ? 'checked' : ''} onchange="showOut=this.checked;renderMembers()" /> Vis utmeldte (${nOut})</label>` : '') + (q ? ` <a href="#" onclick="$('mSearch').value='';renderMembers();return false">Tøm søk</a>` : '');
+  const utenEpost = S.members.filter(m => !isOut(m) && !m.epost).length;
   const y = currentYear(), yi = S.invoices.filter(i => Number(i.aar) === y);
   const betalt = new Set(yi.filter(i => i.status === 'betalt').map(i => i.memberId)).size;
   $('memberStats').innerHTML = `
-    <div class="stat"><b>${S.members.length}</b><span>medlemmer</span></div>
+    <div class="stat"><b>${S.members.length - nOut}</b><span>medlemmer</span></div>
     <div class="stat"><b>${allCats().length}</b><span>kategorier</span></div>
     <div class="stat"><b>${betalt}</b><span>har betalt ${y}</span></div>
     <div class="stat"><b>${utenEpost}</b><span>mangler e-post</span></div>`;
@@ -673,6 +694,7 @@ function editMember(id) {
   $('mmTitle').textContent = id ? fullName(m) : 'Nytt medlem';
   for (const k of ['Fornavn', 'Etternavn', 'Epost', 'Telefon', 'Adresse', 'Postnr', 'Sted', 'Nr', 'Innmeldt', 'Notat']) $('mm' + k).value = m[k.toLowerCase()] || '';
   if (!id) { $('mmNr').value = nextMemberNr(); $('mmInnmeldt').value = today(); }
+  $('mmUtmeldt').checked = !!m.utmeldt;
   mmCats = new Set(m.kategorier || []);
   renderMmCats();
   $('mmDelete').style.display = id ? '' : 'none';
@@ -761,10 +783,13 @@ async function saveMember() {
   for (const k of ['Fornavn', 'Etternavn', 'Epost', 'Telefon', 'Adresse', 'Postnr', 'Sted', 'Nr', 'Innmeldt', 'Notat']) data[k.toLowerCase()] = $('mm' + k).value.trim();
   if (!data.fornavn && !data.etternavn) return toast('Skriv inn navn');
   data.kategorier = [...mmCats];
+  const old = editingId ? S.members.find(m => m.id === editingId) : null;
+  data.utmeldt = $('mmUtmeldt').checked ? ((old && old.utmeldt) || today()) : '';
   if (editingId) Object.assign(S.members.find(m => m.id === editingId), data);
   else S.members.push({ id: uid(), ...data });
-  await save({ members: S.members });
-  closeModal(); renderAll(); toast('Lagret');
+  const fjernet = dropOutInvoices();
+  await save({ members: S.members, invoices: S.invoices });
+  closeModal(); renderAll(); toast('Lagret' + (fjernet ? ` – ${fjernet} ubetalt faktura fjernet` : ''));
 }
 async function deleteMember() {
   const m = S.members.find(x => x.id === editingId);
@@ -963,10 +988,10 @@ let uMode = 'kat';
 const uPicked = new Set();
 function toggleUCat(c) { toggleSel(uCats, c); renderUtsendelse(); }
 function setUMode(m) { uMode = m; renderUtsendelse(); }
-function uRecipients() { return uMode === 'velg' ? S.members.filter(m => uPicked.has(m.id)) : membersIn(uCats); }
+function uRecipients() { return uMode === 'velg' ? S.members.filter(m => !isOut(m) && uPicked.has(m.id)) : membersIn(uCats); }
 function uVisible() {
   const q = ($('uSearch').value || '').toLowerCase().trim(), c = $('uPickCat').value;
-  return S.members.filter(m => (!c || (m.kategorier || []).includes(c)) && (!q || (fullName(m) + ' ' + (m.epost || '')).toLowerCase().includes(q)))
+  return S.members.filter(m => !isOut(m) && (!c || (m.kategorier || []).includes(c)) && (!q || (fullName(m) + ' ' + (m.epost || '')).toLowerCase().includes(q)))
     .sort((a, b) => fullName(a).localeCompare(fullName(b), 'nb'));
 }
 function renderUPick() {

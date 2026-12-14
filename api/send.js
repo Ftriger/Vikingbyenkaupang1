@@ -62,7 +62,7 @@ module.exports = async (req, res) => {
 
   if (body.type === 'info') {
     if (!body.subject || !body.body) return send(res, 400, { error: 'Mangler emne eller tekst' });
-    targets = (body.memberIds || []).map(id => byId[id]).filter(Boolean);
+    targets = (body.memberIds || []).map(id => byId[id]).filter(m => m && !m.utmeldt);
     const seen = new Set();
     for (const m of targets) {
       if (!m.epost) { utenEpost.push(m.id); continue; }
@@ -83,7 +83,7 @@ module.exports = async (req, res) => {
       if (!ids.has(inv.id)) continue;
       if (purring && inv.status === 'betalt') continue;
       const m = byId[inv.memberId];
-      if (!m) continue;
+      if (!m || m.utmeldt) continue;
       if (!inv.kategori) {
         const p = settings.priser || {};
         const c = (m.kategorier || []).filter(k => Number(p[k]) > 0).sort((a, b) => Number(p[b]) - Number(p[a]))[0];

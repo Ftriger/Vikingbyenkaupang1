@@ -620,7 +620,9 @@ function bulkPreview() {
   for (const line of $('bulkText').value.split('\n').map(l => l.trim()).filter(Boolean)) {
     const [navn, nr] = line.split(';').map(x => (x || '').trim());
     const w = normN(navn);
-    let c = S.members.filter(m => nr && String(m.nr) === nr);
+    const em = (line.match(/[\w.+-]+@[\w.-]+\.\w+/) || [])[0];
+    let c = em ? S.members.filter(m => (m.epost || '').toLowerCase() === em.toLowerCase()) : [];
+    if (!c.length) c = S.members.filter(m => nr && String(m.nr) === nr);
     if (!c.length) c = S.members.filter(m => { const f = normN(fullName(m)); return w.length > 1 && normN(m.fornavn)[0] && normN(m.etternavn).length && w.includes(normN(m.fornavn)[0]) && normN(m.etternavn).every(t => w.includes(t)); });
     if (c.length === 1) { bulkHits.push(c[0]); h += `<tr><td>✅ ${esc(navn)}</td><td>→ ${esc(fullName(c[0]))} (${esc(c[0].nr)})${bulkMode === 'out' ? (isOut(c[0]) ? ' <i>allerede utmeldt</i>' : '') : (memberPaid(c[0]) ? ' <i>allerede betalt</i>' : '')}</td></tr>`; }
     else h += `<tr><td>❌ ${esc(navn)}</td><td>${c.length ? 'flere treff – gjør manuelt' : 'ikke funnet i registeret – gjør manuelt'}</td></tr>`;

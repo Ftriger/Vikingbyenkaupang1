@@ -242,7 +242,9 @@
           <textarea id="uBody" placeholder="Hei {fornavn}!&#10;&#10;…"></textarea>
           <p class="muted" style="margin:4px 0 0">Skriv <code>{fornavn}</code> eller <code>{navn}</code> for å få med mottakerens navn. Signaturen fra Innstillinger legges til automatisk.</p>
         </div>
+        <p class="muted" id="uMalInfo" style="margin:10px 0 0"></p>
         <div class="row" style="margin-top:14px">
+          <button class="btn ghost" onclick="fillNyttaar()">🎁 Bruk mal: Nyttårstilbud</button>
           <button class="btn" onclick="sendInfo()">Send e-post</button>
           <button class="btn ghost" onclick="copyEmails()">Kopier e-postadresser</button>
         </div>
@@ -1031,6 +1033,17 @@ function renderUtsendelse() {
       <td>${mottakere(l)}</td>
       <td class="num">${l.antall}${l.iKo ? ` <span class="muted" style="white-space:nowrap">+ ${l.iKo} i kø</span>` : ''}</td><td class="num">${l.feil || ''}</td></tr>`).join('') || `<tr><td colspan="6" class="muted" style="padding:16px">Ingenting sendt ennå.</td></tr>`);
 }
+let uMal = '';
+function fillNyttaar() {
+  uMal = 'nyttaar';
+  $('uSubject').value = 'NYTTÅRSTILBUD til medlemmer: halv pris i nettbutikken';
+  $('uBody').value = `Hei {fornavn}!
+
+Som medlem i Kaupangprosjektet får du nå et eksklusivt nyttårstilbud: halv pris på alle fysiske varer i nettbutikken vår. Bruk rabattkoden 0,5 i kassen. Tilbudet gjelder til og med 15. januar.
+
+Under ser du bøkene og smykket som ligger i butikken nå. Er du ikke betalende medlem ennå, kan du også betale kontingenten i butikken.`;
+  $('uMalInfo').innerHTML = '✅ Malen er valgt: e-posten får automatisk bilder, priser, lenker, rabattkode og fraktinfo under teksten over. Du kan redigere teksten fritt.';
+}
 async function sendInfo() {
   const list = uRecipients().filter(m => m.epost);
   const subject = $('uSubject').value.trim(), body = $('uBody').value.trim();
@@ -1041,8 +1054,8 @@ async function sendInfo() {
   if (!confirm(`Sende «${subject}» til ${list.length} mottakere (${hvem})?`)) return;
   toast('Sender … ikke lukk siden', 60000);
   try {
-    const r = await api('/api/send', { method: 'POST', body: JSON.stringify({ type: 'info', subject, body, memberIds: list.map(m => m.id), label: uMode === 'velg' ? '' : (uCats.has('__alle') ? 'Alle medlemmer' : [...uCats].join(', ')) }) });
-    $('uSubject').value = ''; $('uBody').value = ''; uPicked.clear();
+    const r = await api('/api/send', { method: 'POST', body: JSON.stringify({ type: 'info', subject, body, memberIds: list.map(m => m.id), mal: uMal, label: uMode === 'velg' ? '' : (uCats.has('__alle') ? 'Alle medlemmer' : [...uCats].join(', ')) }) });
+    $('uSubject').value = ''; $('uBody').value = ''; uPicked.clear(); uMal = ''; $('uMalInfo').textContent = '';
     await load();
     toast(`Sendt til ${r.sendt} ${r.sendt === 1 ? 'mottaker' : 'mottakere'} nå.` + (r.feil.length ? ` ${r.feil.length} feilet.` : '') + koTekst(r), r.iKo ? 15000 : 8000);
   } catch (e) { toast('Sending feilet: ' + e.message, 8000); }

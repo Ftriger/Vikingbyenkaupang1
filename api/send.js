@@ -10,6 +10,36 @@ const fyll = (tpl, m, extra = {}) => String(tpl || '')
   .replace(/\{navn\}/g, [m.fornavn, m.etternavn].filter(Boolean).join(' '))
   .replace(/\{aar\}/g, extra.aar || new Date().getFullYear());
 
+
+const SHOP = 'https://kaupangvikingbyen.sumupstore.com';
+const VARER = [
+  { navn: 'Steinskip og tingsteiner', pris: 450, url: '/product/00426-steinskip-og-tingsteiner', img: 'https://images.sumup.com/img_6X6SFWAAYB97MVT1C7W6APAB6M/image.png', tekst: 'Over 300 sider om Norges steinsetninger, blant annet skipsformede, med mange funn fra sørlige Vestfold.' },
+  { navn: 'Gullgubbenes arkeologi', pris: 420, url: '/product/00526-gullgubbenes-arkeologi', img: 'https://images.sumup.com/img_2WKKCFKE7K9KWT7K8JA9JJKRDT/image.png', tekst: 'Terje Gansum om gullgubbene og hva de forteller om makt og symbolikk, med funnet fra Hovland i Larvik.' },
+  { navn: 'Båtgraver i vikingtid (Vikingvegen 8)', pris: 420, url: '/product/00126-batgraver-i-vikingtid-vikingvegen-8', img: 'https://images.sumup.com/img_565WA31RM091HS64CPM96V4K45/image.png', tekst: 'Båt-, skips- og sledegraver fra vikingtid, basert på seminaret i Tønsberg i 2024.' },
+  { navn: 'Hauger, haller, herskere (Vikingvegen 7)', pris: 420, url: '/product/00226-hauger-haller-herskere-vikingvegen-7', img: 'https://images.sumup.com/img_2QSTXHXMP08TZBYGKQ7DMTW90Z/image.png', tekst: 'Gravfeltet på Borre i Vestfold sammenlignet med andre sentrale steder i Skandinavia.' },
+  { navn: 'Historien om vikingene', pris: 50, url: '/product/historien-om-vikingene', img: 'https://images.sumup.com/img_6ZHFPMYY5B8B5A2AC1P7SC8C64/image.png', tekst: '' },
+  { navn: 'Thorshammer i messing (smykke)', pris: 190, url: '/product/00326-thorshammer-i-messing', img: 'https://images.sumup.com/img_20KBG8RZS49GZT7ZFX2KS54G9V/image.png', tekst: 'Kopi av et arkeologisk funn, ca. 49 mm med ring, pyntet på begge sider.' },
+];
+const MEDLEMSKAP = [
+  { navn: 'Enkeltmedlemskap', pris: 150, url: '/product/enkeltmedlemsskap-i-kaupangprosjektet' },
+  { navn: 'Familiemedlemskap', pris: 200, url: '/product/familiemedlemsskap-i-kaupangprosjektet' },
+];
+function nyttaarTilbud() {
+  const rad = v => `<tr><td style="padding:10px 8px;width:110px;vertical-align:top"><a href="${SHOP}${v.url}"><img src="${v.img}" alt="${esc(v.navn)}" width="100" style="width:100px;height:auto;border:0;border-radius:4px;display:block"></a></td>
+    <td style="padding:10px 8px;vertical-align:top"><a href="${SHOP}${v.url}" style="color:#2C1A0E;font-weight:bold;text-decoration:none">${esc(v.navn)}</a><br>${v.tekst ? `<span style="font-size:13px;color:#6B5F55">${esc(v.tekst)}</span><br>` : ''}
+    <span style="text-decoration:line-through;color:#8a7c6e">${v.pris} kr</span> &nbsp;<b style="color:#8B2E1E">${v.pris / 2} kr</b> <span style="font-size:12px;color:#6B5F55">med koden 0,5</span></td></tr>`;
+  const html = `<div style="background:#8B2E1E;color:#fff;text-align:center;padding:14px;margin:0 0 16px;border-radius:4px"><div style="font-size:22px;letter-spacing:2px">NYTTÅRSTILBUD</div><div style="font-size:14px;margin-top:4px">Halv pris på alle varer i butikken – kun for medlemmer</div></div>`
+    + `<div style="text-align:center;margin:0 0 16px"><span style="display:inline-block;border:2px dashed #8B2E1E;padding:10px 18px;font-size:18px">Rabattkode: <b style="font-size:24px;letter-spacing:2px">0,5</b></span><div style="font-size:13px;color:#6B5F55;margin-top:6px">Gjelder til og med 15. januar. Skriv koden inn i kassen.</div></div>`
+    + `<table style="border-collapse:collapse;width:100%">${VARER.map(rad).join('')}</table>`
+    + `<p style="text-align:center;margin:18px 0"><a href="${SHOP}" style="background:#2C1A0E;color:#F5EDD8;padding:12px 24px;text-decoration:none;border-radius:4px;display:inline-block">Gå til nettbutikken</a></p>`
+    + `<h3 style="font-size:16px;margin:20px 0 6px">Har du ikke betalt medlemskap ennå?</h3><p style="margin:0 0 8px">Du kan betale kontingenten i butikken, enkelt og trygt: ${MEDLEMSKAP.map(v => `<a href="${SHOP}${v.url}" style="color:#8B2E1E">${v.navn} ${v.pris} kr</a>`).join(' · ')}. Rabattkoden gjelder ikke på medlemskap.</p>`
+    + `<h3 style="font-size:16px;margin:20px 0 6px">Frakt og henting</h3><p style="margin:0">Forsendelse i posten koster 90 kr, og er <b>gratis når du handler for mer enn 500 kr</b>. Du kan også hente varene selv. Ta kontakt på medlem@kaupangprosjektet.no for å avtale henting.</p>`;
+  const text = 'NYTTÅRSTILBUD – halv pris på alle varer i butikken, kun for medlemmer.\nRabattkode: 0,5 (gjelder til og med 15. januar, ikke på medlemskap).\n\n'
+    + VARER.map(v => `${v.navn}: ${v.pris} kr → ${v.pris / 2} kr\n${SHOP}${v.url}`).join('\n\n')
+    + `\n\nNettbutikk: ${SHOP}\n\nIkke betalt medlemskap ennå? ${MEDLEMSKAP.map(v => `${v.navn} ${v.pris} kr: ${SHOP}${v.url}`).join(' | ')}\n\nFrakt: 90 kr, gratis over 500 kr. Henting kan avtales på medlem@kaupangprosjektet.no.`;
+  return { html, text };
+}
+
 function wrapHtml(settings, inner) {
   return `<div style="font-family:Georgia,serif;max-width:600px;margin:auto;color:#2C1A0E;line-height:1.5">
   <div style="background:#2C1A0E;color:#F5EDD8;padding:16px 20px;font-size:20px;letter-spacing:1px">${esc(settings.orgName)}</div>
@@ -70,10 +100,11 @@ module.exports = async (req, res) => {
       if (seen.has(adr)) continue; // familie med felles e-post får én e-post
       seen.add(adr);
       const txt = fyll(body.body, m);
+      const tilbud = body.mal === 'nyttaar' ? nyttaarTilbud() : null;
       msgs.push({ _navn: [m.fornavn, m.etternavn].filter(Boolean).join(' '),
         to: m.epost, subject: fyll(body.subject, m),
-        text: txt + '\n\n' + settings.signatur,
-        html: wrapHtml(settings, `<p style="white-space:pre-line">${esc(txt)}</p>`),
+        text: txt + (tilbud ? '\n\n' + tilbud.text : '') + '\n\n' + settings.signatur,
+        html: wrapHtml(settings, `<p style="white-space:pre-line">${esc(txt)}</p>` + (tilbud ? tilbud.html : '')),
       });
     }
   } else if (body.type === 'invoice' || body.type === 'reminder') {
